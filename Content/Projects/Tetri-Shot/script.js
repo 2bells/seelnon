@@ -418,11 +418,11 @@ class Game {
 
     shoot() {
         if (!this.currentPiece) return;
-        this.audio.playSfx('spawn');
-        const targetX = this.handX;
-        const targetY = this.handY;
+        const target = this.findClosestValidPosition(this.handX, this.handY, this.currentPiece.matrix);
+        if (!target) return;
 
-        if (this.checkCollision(targetX, targetY, this.currentPiece.matrix)) return;
+        this.audio.playSfx('spawn');
+        const { x: targetX, y: targetY } = target;
         
         // Immediate settle ONLY if it hits the STATIC GRID.
         // If it hits an active piece, it should stay active to fall with it.
@@ -447,6 +447,49 @@ class Game {
         // Decreases as multiplier goes up. 
         // At x1.0 = 5s, x2.0 = 3.3s, x3.0 = 2.5s. Clamped at 1s.
         return Math.max(1.0, PANIC_TIME_START / (1 + (this.multiplier - 1) * 0.5));
+    }
+
+    findClosestValidPosition(targetX, targetY, matrix) {
+        const ph = matrix.length;
+        const pw = matrix[0].length;
+        const clampedX = Math.max(0, Math.min(BOARD_WIDTH - pw, targetX));
+        const clampedY = Math.max(0, Math.min(BOARD_HEIGHT - ph, targetY));
+
+        if (!this.checkCollision(clampedX, clampedY, matrix)) {
+            return { x: clampedX, y: clampedY };
+        }
+
+        let best = null;
+        let bestDistSq = Infinity;
+        let bestDirRank = Infinity;
+
+        for (let cy = 0; cy <= BOARD_HEIGHT - ph; cy++) {
+            const dy = cy - clampedY;
+            for (let cx = 0; cx <= BOARD_WIDTH - pw; cx++) {
+                const dx = cx - clampedX;
+                const distSq = dx * dx + dy * dy;
+
+                if (distSq > bestDistSq) continue;
+
+                // Prefer pushing straight up, then diagonally up, sideways, then down
+                let dirRank;
+                if (dy < 0 && dx === 0) dirRank = 0;
+                else if (dy < 0) dirRank = 1;
+                else if (dy === 0) dirRank = 2;
+                else if (dx === 0) dirRank = 3;
+                else dirRank = 4;
+
+                if (distSq === bestDistSq && dirRank >= bestDirRank) continue;
+
+                if (!this.checkCollision(cx, cy, matrix)) {
+                    bestDistSq = distSq;
+                    bestDirRank = dirRank;
+                    best = { x: cx, y: cy };
+                }
+            }
+        }
+
+        return best;
     }
 
     findLandingPoint(col, startY, matrix) {
@@ -810,11 +853,16 @@ class Game {
         if (this.state === 'PLAYING') {
             const matrix = this.currentPiece.matrix;
             const ghostColor = isAltus ? 'rgba(218, 165, 32, 0.15)' : 'rgba(255, 255, 255, 0.1)';
-            
-            // Ghost at spawn
-            this.drawPiece(this.handX, this.handY, matrix, ghostColor, true);
-            // Loaded piece indicator at top
-            this.drawPiece(this.handX, -1, matrix, this.currentPiece.color);
+            const target = this.findClosestValidPosition(this.handX, this.handY, matrix);
+
+            if (target) {
+                // Smart ghost at closest valid position
+                this.drawPiece(target.x, target.y, matrix, ghostColor, true);
+                // Loaded piece indicator at top aligned with actual spawn column
+                this.drawPiece(target.x, -1, matrix, this.currentPiece.color);
+            } else {
+                this.drawPiece(this.handX, -1, matrix, this.currentPiece.color);
+            }
         }
 
         this.activePieces.forEach(p => this.drawPiece(p.x, p.y, p.matrix, p.color));
