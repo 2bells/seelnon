@@ -4,6 +4,14 @@
  * 7-bag randomizer, smooth smart-hover magnetism & landing preview.
  */
 
+const NOOP_WORLD = {
+    open() {},
+    close() {},
+    isOpen: () => false,
+    recordAction() {},
+    recordClassicLine() {}
+};
+
 const BOARD_WIDTH = 10;
 const BOARD_HEIGHT = 20;
 const BOARD_CELLS = BOARD_WIDTH * BOARD_HEIGHT;
@@ -179,6 +187,9 @@ class Game {
         const savedVol = localStorage.getItem('tetri-shot-volume');
         const initialVol = savedVol !== null ? Math.max(0, Math.min(100, parseInt(savedVol, 10) || 0)) : 100;
         this.audio = new AudioManager(initialVol / 100);
+        this.world = NOOP_WORLD;
+        this.hasWorld = false;
+        this.worldLoadPromise = this.loadOptionalWorld();
 
         // Cache all DOM elements once (zero per-frame getElementById calls)
         this.canvas = document.getElementById('game-canvas');
@@ -291,6 +302,53 @@ class Game {
         this.initEvents();
         this.updateUI();
         this.loop(0);
+    }
+
+    async loadOptionalWorld() {
+        try {
+            const mod = await import('./tetri-world/index.js');
+            if (!mod || typeof mod.createTetriWorld !== 'function') return false;
+            const instance = mod.createTetriWorld(this.audio, () => this.refreshRect());
+            if (!instance || typeof instance.open !== 'function' || typeof instance.isOpen !== 'function') {
+                return false;
+            }
+            this.world = instance;
+            this.hasWorld = true;
+            return true;
+        } catch {
+            this.world = NOOP_WORLD;
+            this.hasWorld = false;
+            return false;
+        }
+    }
+
+    async openWorldOrEngage(fromStart = false) {
+        this.audio.init();
+        this.audio.playSfx('click');
+        if (this.worldLoadPromise) await this.worldLoadPromise;
+
+        if (this.hasWorld) {
+            try {
+                this.world.open('map');
+                return;
+            } catch {
+                this.world = NOOP_WORLD;
+                this.hasWorld = false;
+            }
+        }
+
+        // World module unavailable: engage the main game directly
+        if (fromStart || this.state === 'START') {
+            this.elStartScreen.classList.add('hidden');
+            this.elGameOver.classList.add('hidden');
+            this.elPauseScreen.classList.add('hidden');
+            this.reset();
+            this.state = 'PLAYING';
+            if (this.elPauseBtn) this.elPauseBtn.textContent = 'PAUSE';
+            this.refreshRect();
+        } else if (this.state === 'PAUSED') {
+            this.togglePause();
+        }
     }
 
     resizeCanvas() {
@@ -425,7 +483,7 @@ class Game {
 
         // Click anywhere outside UI controls to launch/rotate/hold
         window.addEventListener('pointerdown', (e) => {
-            if (isInteractiveTarget(e.target)) return;
+            if (this.world.isOpen() || isInteractiveTarget(e.target)) return;
             this.audio.init();
             this.refreshRect();
             updatePointer(e);
@@ -442,14 +500,14 @@ class Game {
         });
 
         window.addEventListener('contextmenu', (e) => {
-            if (this.state === 'PLAYING' && !isInteractiveTarget(e.target)) {
+            if (!this.world.isOpen() && this.state === 'PLAYING' && !isInteractiveTarget(e.target)) {
                 e.preventDefault();
             }
         });
 
         // Scroll wheel rotates cleanly with light trackpad debounce
         window.addEventListener('wheel', (e) => {
-            if (this.state !== 'PLAYING' || isInteractiveTarget(e.target)) return;
+            if (this.world.isOpen() || this.state !== 'PLAYING' || isInteractiveTarget(e.target)) return;
             e.preventDefault();
             const now = performance.now();
             if (now - this.lastWheelTime < 75) return;
@@ -472,7 +530,7 @@ class Game {
         }
 
         window.addEventListener('keydown', (e) => {
-            if (e.repeat) return;
+            if (e.repeat || this.world.isOpen()) return;
             this.audio.init();
             const k = e.key;
             if (e.code === 'Space' || k === 'e' || k === 'E' || k === 'ArrowUp') {
@@ -507,6 +565,16 @@ class Game {
         if (this.elPauseBtn) this.elPauseBtn.onclick = () => this.togglePause();
         const resumeBtn = document.getElementById('resume-btn');
         if (resumeBtn) resumeBtn.onclick = () => this.togglePause();
+
+        const worldBtn = document.getElementById('world-btn');
+        if (worldBtn) {
+            worldBtn.onclick = () => this.openWorldOrEngage(false);
+        }
+
+        const startWorldBtn = document.getElementById('start-world-btn');
+        if (startWorldBtn) {
+            startWorldBtn.onclick = () => this.openWorldOrEngage(true);
+        }
 
         const pauseRestartBtn = document.getElementById('pause-restart-btn');
         if (pauseRestartBtn) {
@@ -743,6 +811,7 @@ class Game {
         const rot = SHAPES[piece.type][piece.rot];
 
         this.audio.playSfx('spawn');
+        this.world.recordAction();
         this.spawnRing(targetX, targetY, rot.w, rot.h, piece.type);
 
         // Settle immediately ONLY if resting on static grid/floor
@@ -755,8 +824,7 @@ class Game {
                 x: targetX,
                 y: targetY,
                 drawY: targetY,
-                fallTimer: 0,
-                settleTicks: 0
+                fallTimer: 0
             });
             this.shake = Math.max(this.shake, 1.8);
         }
@@ -796,8 +864,7 @@ class Game {
             x: randomX,
             y: 0,
             drawY: -0.6,
-            fallTimer: 0,
-            settleTicks: 0
+            fallTimer: 0
         });
         this.panicTime = this.getPanicDuration();
         this.drawNext();
@@ -908,7 +975,9 @@ class Game {
             }
 
             this.lines += cleared;
-            this.score += Math.floor(SCORE_TABLE[cleared] * this.multiplier);
+            const gained = Math.floor(SCORE_TABLE[cleared] * this.multiplier);
+            this.score += gained;
+            this.world.recordClassicLine(cleared, gained);
             if (!this.isPracticeMode) {
                 this.multiplier += cleared * 0.1;
             }
@@ -1111,7 +1180,7 @@ class Game {
         const fallSpeed = Math.max(50, 400 / this.multiplier);
         const list = this.activePieces;
         if (list.length > 0) {
-            if (list.length > 1) list.sort((a, b) => b.y - a.y);
+            if (list.length > 1) list.sort((a, b) => a.y - b.y);
 
             const fallLerp = 1 - Math.exp(-24 * dtSec);
             this.rebuildCombinedMask();
@@ -1130,21 +1199,24 @@ class Game {
                 }
 
                 let removed = false;
-                p.fallTimer += dt;
-                if (p.fallTimer >= fallSpeed) {
-                    p.fallTimer -= fallSpeed;
-
-                    const hitsGrid = this.collidesMask(this.rowMask, p.x, p.y + 1, rot);
-                    if (hitsGrid) {
-                        p.settleTicks++;
-                        if (p.settleTicks >= 3) {
-                            this.placePiece(p.x, p.y, p.type, p.rot);
-                            list.splice(i, 1);
-                            removed = true;
+                if (this.collidesMask(this.rowMask, p.x, p.y + 1, rot)) {
+                    this.placePiece(p.x, p.y, p.type, p.rot);
+                    list.splice(i, 1);
+                    this.rebuildCombinedMask();
+                    removed = true;
+                } else {
+                    p.fallTimer += dt;
+                    if (p.fallTimer >= fallSpeed) {
+                        p.fallTimer -= fallSpeed;
+                        if (!this.collidesMask(this.combinedMask, p.x, p.y + 1, rot)) {
+                            p.y += 1;
+                            if (this.collidesMask(this.rowMask, p.x, p.y + 1, rot)) {
+                                this.placePiece(p.x, p.y, p.type, p.rot);
+                                list.splice(i, 1);
+                                this.rebuildCombinedMask();
+                                removed = true;
+                            }
                         }
-                    } else if (!this.collidesMask(this.combinedMask, p.x, p.y + 1, rot)) {
-                        p.y += 1;
-                        p.settleTicks = 0;
                     }
                 }
 
