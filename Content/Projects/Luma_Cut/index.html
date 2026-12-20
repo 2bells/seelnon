@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LumaCut</title>
+    <meta name="description" content="Ultra-fast client-side Magic Wand background remover with non-destructive Color Correction and Light Curves guide layers for pinpoint alpha PNG export." />
+    <meta property="og:title" content="LumaCut" />
+    <meta property="og:description" content="Ultra-fast client-side Magic Wand background remover with non-destructive Color Correction and Light Curves guide layers for pinpoint alpha PNG export." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
+
+    <div class="app-shell" id="appShell">
+      <!-- Top Studio Header (compact 48px single row) -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand">LumaCut</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <button class="ghost-btn" id="openBtn" type="button" title="Open JPEG, PNG, or WebP (Ctrl+O)">Open</button>
+          <button class="ghost-btn" id="sampleBtn" type="button" title="Load a studio white-backdrop JPEG sample">Sample</button>
+        </div>
+
+        <div class="topbar-center" id="docMeta">
+          <span class="doc-name" id="docName">No image loaded</span>
+          <span class="meta-sep" id="docSep" hidden aria-hidden="true">·</span>
+          <span class="doc-dims mono" id="docDims" hidden></span>
+        </div>
+
+        <div class="topbar-right">
+          <button class="icon-btn" id="undoBtn" type="button" title="Undo (Ctrl+Z)" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+          </button>
+          <button class="icon-btn" id="redoBtn" type="button" title="Redo (Ctrl+Shift+Z)" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+          </button>
+          <button class="primary-btn" id="exportBtn" type="button" disabled title="Download alpha PNG (Ctrl+E)">Export PNG</button>
+        </div>
+      </header>
+
+      <!-- Main Studio Body -->
+      <div class="workspace">
+        <!-- Left Tool Rail -->
+        <aside class="tool-rail" aria-label="Tools">
+          <button class="tool-btn is-active" data-tool="wand" type="button" title="Magic Wand Cut (W) — Shift to Add, Alt to Restore">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/></svg>
+          </button>
+          <button class="tool-btn" data-tool="add" type="button" title="Add to Cutout (Shift+Click)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>
+          </button>
+          <button class="tool-btn" data-tool="restore" type="button" title="Restore Pixels (Alt+Click)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg>
+          </button>
+          <button class="tool-btn" data-tool="pan" type="button" title="Pan Hand (H or hold Space)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.3a2 2 0 0 1 2.8-2.8L8 15"/></svg>
+          </button>
+
+          <div class="rail-divider"></div>
+
+          <button class="tool-btn" id="autoWhiteBtn" type="button" title="Auto Wand White Corners" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6"/></svg>
+          </button>
+          <button class="tool-btn" id="resetMaskBtn" type="button" title="Reset Mask (restore full image)" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button class="tool-btn" id="fitBtn" type="button" title="Fit to View (Ctrl+0)" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          </button>
+        </aside>
+
+        <!-- Center Interactive Canvas Stage -->
+        <main class="stage-wrap">
+          <div class="stage" id="stage">
+            <canvas id="viewportCanvas" class="viewport-canvas"></canvas>
+
+            <!-- Empty State Dropzone -->
+            <div class="empty-state" id="emptyState">
+              <div class="drop-card" id="dropCard">
+                <svg class="drop-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                <h1 class="drop-title">Drop a JPEG to cut white to alpha PNG</h1>
+                <p class="drop-sub">Paste with Ctrl+V or select a local file. Everything runs instantaneously inside your browser with WebAssembly pixel processing.</p>
+                <div class="drop-actions">
+                  <button class="primary-btn" id="emptyOpenBtn" type="button">Open Image</button>
+                  <button class="secondary-btn" id="emptySampleBtn" type="button">Try Studio Sample</button>
+                </div>
+                <p class="drop-meta mono">JPEG · PNG · WebP</p>
+              </div>
+            </div>
+
+            <!-- Drag Overlay -->
+            <div class="drag-overlay" id="dragOverlay" hidden>
+              <span>Release to load image</span>
+            </div>
+          </div>
+
+          <!-- Compact Bottom View Bar -->
+          <div class="view-bar" id="viewBar">
+            <div class="view-group">
+              <button class="seg-btn is-active" data-overlay="alpha" type="button" title="Transparent Checker">Alpha</button>
+              <button class="seg-btn" data-overlay="ruby" type="button" title="Quick Mask Ruby Overlay">Ruby</button>
+              <button class="seg-btn" data-overlay="matteBW" type="button" title="Black &amp; White Alpha Matte">Matte</button>
+              <button class="seg-btn" data-overlay="dark" type="button" title="Check White Halos on Charcoal">Dark</button>
+              <button class="seg-btn" data-overlay="color" type="button" title="Custom Solid Matte Color">Color</button>
+            </div>
+
+            <div class="view-group view-readout mono" id="pixelReadout">
+              <span id="readoutText">Ready</span>
+            </div>
+
+            <div class="view-group">
+              <button class="fx-mini-btn is-on" id="ccQuickToggle" type="button" title="Toggle Color Correction FX Layer (C)">fx</button>
+              <button class="mini-btn" id="compareBtn" type="button" title="Hold to compare Original (O)">Orig</button>
+              <button class="mini-btn" id="pixelGridBtn" type="button" title="Toggle nearest-neighbor pixel zoom">Px</button>
+              <span class="bar-divider"></span>
+              <button class="mini-btn" id="zoomOutBtn" type="button" title="Zoom Out">−</button>
+              <button class="mini-btn mono zoom-label" id="zoomResetBtn" type="button" title="Reset 100% (Ctrl+1)">100%</button>
+              <button class="mini-btn" id="zoomInBtn" type="button" title="Zoom In">+</button>
+            </div>
+          </div>
+        </main>
+
+        <!-- Right Inspector Sidebar -->
+        <aside class="inspector" aria-label="Inspector">
+          <!-- 1. Magic Wand -->
+          <section class="panel-section">
+            <div class="section-head">
+              <h2 id="wandHeading">Magic Wand</h2>
+              <button class="text-btn" id="deselectLayerBtn" type="button" title="Deselect active mask layer to start with fresh tool defaults" hidden>Done</button>
+            </div>
+
+            <div class="control-row">
+              <label for="tolSlider">Tolerance</label>
+              <span class="val mono" id="tolVal">28</span>
+            </div>
+            <input id="tolSlider" type="range" min="0" max="150" step="1" value="28" />
+
+            <div class="control-row">
+              <label for="rampSlider">AA Ramp</label>
+              <span class="val mono" id="rampVal">12</span>
+            </div>
+            <input id="rampSlider" type="range" min="0" max="80" step="1" value="12" />
+
+            <div class="control-row">
+              <label for="edgeAASlider">Edge Anti-Alias</label>
+              <span class="val mono" id="edgeAAVal">75%</span>
+            </div>
+            <input id="edgeAASlider" type="range" min="0" max="100" step="5" value="75" />
+
+            <div class="control-row">
+              <label for="smoothSlider">Contour Smooth</label>
+              <span class="val mono" id="smoothVal">1</span>
+            </div>
+            <input id="smoothSlider" type="range" min="0" max="4" step="1" value="1" />
+
+            <div class="control-row">
+              <label for="metricSelect">Metric</label>
+              <select id="metricSelect" class="select">
+                <option value="redmean" selected>Redmean (Perceptual)</option>
+                <option value="chroma">Chroma-Protect (White)</option>
+                <option value="euclidean">Euclidean RGB</option>
+                <option value="max">Max Channel</option>
+                <option value="luminance">Luminance Only</option>
+              </select>
+            </div>
+
+            <div class="toggle-grid">
+              <label class="check-row">
+                <input type="checkbox" id="contiguousToggle" checked />
+                <span>Contiguous</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="wandUseCC" checked />
+                <span>Sample CC</span>
+              </label>
+            </div>
+
+            <div class="sub-rule"></div>
+
+            <div class="control-row">
+              <label for="chokeSlider">Choke / Expand</label>
+              <span class="val mono" id="chokeVal">0 px</span>
+            </div>
+            <input id="chokeSlider" type="range" min="-5" max="5" step="1" value="0" />
+
+            <div class="control-row">
+              <label for="featherSlider">Edge Feather</label>
+              <span class="val mono" id="featherVal">0 px</span>
+            </div>
+            <input id="featherSlider" type="range" min="0" max="8" step="1" value="0" />
+
+            <div class="control-row">
+              <label for="defringeSlider">White Defringe</label>
+              <span class="val mono" id="defringeVal">45%</span>
+            </div>
+            <input id="defringeSlider" type="range" min="0" max="100" step="5" value="45" />
+          </section>
+
+          <!-- 2. Non-Destructive White Mask Layers -->
+          <section class="panel-section">
+            <div class="section-head">
+              <h2>Mask Layers</h2>
+              <button class="text-btn" id="clearLayersBtn" type="button" title="Remove all mask layers" hidden>Clear All</button>
+            </div>
+
+            <div class="mask-base-row">
+              <span class="mask-swatch-white" aria-hidden="true"></span>
+              <span class="mask-base-label">White Master Mask</span>
+              <span class="mask-base-meta mono" id="maskCountLabel">0 steps</span>
+            </div>
+
+            <div class="mask-list" id="maskList" role="list">
+              <div class="mask-empty">Click on the image with Magic Wand to add a non-destructive mask step.</div>
+            </div>
+          </section>
+
+          <!-- 2. Overlay -->
+          <section class="panel-section">
+            <div class="section-head">
+              <h2>Overlay</h2>
+              <button class="text-btn" id="checkerToneBtn" type="button" title="Switch checkerboard light/dark">Light Grid</button>
+            </div>
+
+            <div class="control-row">
+              <label for="overlayOpacity">Mask Opacity</label>
+              <span class="val mono" id="overlayOpacityVal">65%</span>
+            </div>
+            <input id="overlayOpacity" type="range" min="10" max="100" step="5" value="65" />
+
+            <div class="control-row inline-tools">
+              <label class="check-row">
+                <input type="checkbox" id="edgeOutlineToggle" />
+                <span>Edge Contour</span>
+              </label>
+              <label class="color-swatch-wrap" title="Custom Matte Color">
+                <span>Matte</span>
+                <input type="color" id="matteColorPicker" value="#ff0088" />
+              </label>
+            </div>
+          </section>
+
+          <!-- 3. Non-Destructive CC & Light Curves (AE FX Toggle) -->
+          <section class="panel-section cc-section" id="ccSection">
+            <div class="section-head">
+              <div class="head-with-fx">
+                <button class="fx-switch is-on" id="ccFxToggle" type="button" title="Toggle CC Guide Layer (C)">fx</button>
+                <h2>Color Correction</h2>
+              </div>
+              <button class="text-btn" id="resetCCBtn" type="button">Reset</button>
+            </div>
+
+            <p class="section-hint" id="ccHint">Guide layer active for wand precision. Toggle fx off before export to keep original pixels.</p>
+
+            <!-- Light Curves -->
+            <div class="curve-toolbar">
+              <div class="curve-tabs" role="tablist">
+                <button class="curve-tab is-active" data-channel="rgb" type="button">RGB</button>
+                <button class="curve-tab ch-r" data-channel="r" type="button">R</button>
+                <button class="curve-tab ch-g" data-channel="g" type="button">G</button>
+                <button class="curve-tab ch-b" data-channel="b" type="button">B</button>
+              </div>
+              <button class="text-btn" id="resetCurveBtn" type="button">Reset Curve</button>
+            </div>
+            <canvas id="curvesCanvas" class="curves-canvas" width="268" height="168"></canvas>
+
+            <!-- Presets -->
+            <div class="preset-row">
+              <button class="preset-btn" data-preset="neutral" type="button">Neutral</button>
+              <button class="preset-btn" data-preset="crushWhite" type="button">Crush White</button>
+              <button class="preset-btn" data-preset="highContrast" type="button">Contrast</button>
+              <button class="preset-btn" data-preset="boostChroma" type="button">Chroma</button>
+            </div>
+
+            <!-- Sliders -->
+            <div class="cc-sliders">
+              <div class="control-row">
+                <label for="ccWhite">White Clip</label>
+                <span class="val mono" id="ccWhiteVal">255</span>
+              </div>
+              <input id="ccWhite" type="range" min="120" max="255" step="1" value="255" />
+
+              <div class="control-row">
+                <label for="ccBlack">Black Point</label>
+                <span class="val mono" id="ccBlackVal">0</span>
+              </div>
+              <input id="ccBlack" type="range" min="0" max="150" step="1" value="0" />
+
+              <div class="control-row">
+                <label for="ccExposure">Exposure</label>
+                <span class="val mono" id="ccExposureVal">0</span>
+              </div>
+              <input id="ccExposure" type="range" min="-100" max="100" step="1" value="0" />
+
+              <div class="control-row">
+                <label for="ccContrast">Contrast</label>
+                <span class="val mono" id="ccContrastVal">0</span>
+              </div>
+              <input id="ccContrast" type="range" min="-100" max="100" step="1" value="0" />
+
+              <div class="control-row">
+                <label for="ccHighlights">Highlights</label>
+                <span class="val mono" id="ccHighlightsVal">0</span>
+              </div>
+              <input id="ccHighlights" type="range" min="-100" max="100" step="1" value="0" />
+
+              <div class="control-row">
+                <label for="ccShadows">Shadows</label>
+                <span class="val mono" id="ccShadowsVal">0</span>
+              </div>
+              <input id="ccShadows" type="range" min="-100" max="100" step="1" value="0" />
+
+              <div class="control-row">
+                <label for="ccGamma">Gamma</label>
+                <span class="val mono" id="ccGammaVal">1.00</span>
+              </div>
+              <input id="ccGamma" type="range" min="0.25" max="3.0" step="0.05" value="1.0" />
+
+              <div class="control-row">
+                <label for="ccSat">Saturation</label>
+                <span class="val mono" id="ccSatVal">0</span>
+              </div>
+              <input id="ccSat" type="range" min="-100" max="100" step="1" value="0" />
+            </div>
+          </section>
+
+          <!-- 4. Export -->
+          <section class="panel-section">
+            <div class="section-head">
+              <h2>Export PNG</h2>
+            </div>
+
+            <label class="check-row">
+              <input type="checkbox" id="exportIncludeCC" />
+              <span>Bake CC layer into output</span>
+            </label>
+
+            <label class="check-row">
+              <input type="checkbox" id="exportTrim" />
+              <span>Trim transparent edges</span>
+            </label>
+
+            <div class="control-row" id="trimPadRow" hidden>
+              <label for="trimPadSlider">Trim Padding</label>
+              <span class="val mono" id="trimPadVal">8 px</span>
+            </div>
+            <input id="trimPadSlider" type="range" min="0" max="64" step="2" value="8" hidden />
+
+            <div class="export-actions">
+              <button class="primary-btn full" id="exportSideBtn" type="button" disabled>Download PNG</button>
+              <button class="secondary-btn full" id="copyPngBtn" type="button" disabled>Copy PNG</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
